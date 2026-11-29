@@ -591,6 +591,9 @@ export async function getTrainingProgress(enrollmentId) {
   if (!enrollmentId) return defaultProgress;
   cleanupLegacyMockRecords();
 
+  const progressList = getLocalData(STORAGE_KEYS.PROGRESS, mockTrainingProgress);
+  const localProg = progressList.find((p) => p.enrollment_id === enrollmentId) || null;
+
   if (isSupabaseConfigured() && isUuid(enrollmentId)) {
     try {
       const { data, error } = await supabase
@@ -598,14 +601,18 @@ export async function getTrainingProgress(enrollmentId) {
         .select('*')
         .eq('enrollment_id', enrollmentId)
         .maybeSingle();
-      if (!error) return data || defaultProgress;
+      if (!error && data) {
+        if (localProg && (localProg.progress_percentage || 0) > (data.progress_percentage || 0)) {
+          return localProg;
+        }
+        return data;
+      }
     } catch {
       // Fallback
     }
   }
 
-  const progressList = getLocalData(STORAGE_KEYS.PROGRESS, mockTrainingProgress);
-  return progressList.find((p) => p.enrollment_id === enrollmentId) || defaultProgress;
+  return localProg || defaultProgress;
 }
 
 export async function completeLessonProgress(enrollmentId, lessonId) {
@@ -681,7 +688,7 @@ export async function getCertificateByEnrollment(enrollmentId) {
         .select('*, enrollments(*, courses(*), users(*))')
         .eq('enrollment_id', enrollmentId)
         .maybeSingle();
-      if (!error) return data;
+      if (!error && data) return data;
     } catch {
       // Fallback
     }
@@ -699,27 +706,29 @@ export async function getCertificateByEnrollment(enrollmentId) {
 export async function getUserCertificates(userId) {
   if (!userId) return [];
 
+  let remoteCerts = [];
   if (isSupabaseConfigured() && isUuid(userId)) {
     try {
       const { data, error } = await supabase
         .from('certificates')
         .select('*, enrollments!inner(*, courses(*), users(*))')
         .eq('enrollments.user_id', userId);
-      if (!error && Array.isArray(data)) return data;
+      if (!error && Array.isArray(data)) remoteCerts = data;
     } catch {
       // Fallback
     }
   }
 
   const certs = getLocalData(STORAGE_KEYS.CERTIFICATES, []);
-  const populated = [];
+  const localPopulated = [];
   for (const c of certs) {
+    if (remoteCerts.some((rc) => rc.enrollment_id === c.enrollment_id)) continue;
     const enr = await getEnrollmentById(c.enrollment_id);
     if (enr && enr.user_id === userId) {
-      populated.push({ ...c, enrollments: enr });
+      localPopulated.push({ ...c, enrollments: enr });
     }
   }
-  return populated;
+  return [...remoteCerts, ...localPopulated];
 }
 
 // ==============================================================================

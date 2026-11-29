@@ -4,25 +4,22 @@ const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
 
 /**
- * Supabase client instance.
- *
- * NOTE: Supabase project is NOT connected yet.
- * The client is initialized with placeholder values.
- * All data currently comes from mock data in /src/lib/mockData.js.
- * Replace VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in .env
- * when the Supabase project is ready.
- */
-export const supabase = createClient(supabaseUrl, supabaseAnonKey);
-
-/**
  * Check if Supabase is properly configured (not using placeholders).
  * @returns {boolean}
  */
 export function isSupabaseConfigured() {
-  return (
+  return Boolean(
     supabaseUrl &&
-    supabaseAnonKey &&
-    !supabaseUrl.includes('placeholder') &&
-    !supabaseAnonKey.includes('placeholder')
+      supabaseAnonKey &&
+      !supabaseUrl.includes('placeholder') &&
+      !supabaseAnonKey.includes('placeholder')
   );
 }
+
+/**
+ * Supabase client instance (null when env vars are missing/placeholder,
+ * allowing mock-data fallback in api.js and AuthContext.jsx).
+ */
+export const supabase = isSupabaseConfigured()
+  ? createClient(supabaseUrl, supabaseAnonKey)
+  : null;
