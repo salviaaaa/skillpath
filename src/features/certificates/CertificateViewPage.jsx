@@ -4,12 +4,14 @@ import { getUserCertificates } from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
 import Card from '../../components/common/Card';
 import Button from '../../components/common/Button';
+import Modal from '../../components/common/Modal';
+import Input from '../../components/common/Input';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
-import { Award, ArrowLeft, Printer, ShieldCheck } from 'lucide-react';
+import { Award, ArrowLeft, Printer, ShieldCheck, UserCheck } from 'lucide-react';
 
 /**
- * CertificateViewPage — formal credential view with landscape print styling.
- * Strictly uses the SkillPath brand palette.
+ * CertificateViewPage — formal credential view with landscape print styling
+ * and full-name confirmation popup before printing.
  */
 export default function CertificateViewPage() {
   const { certificateId } = useParams();
@@ -18,6 +20,9 @@ export default function CertificateViewPage() {
 
   const [certificate, setCertificate] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
+  const [customName, setCustomName] = useState('');
+  const [nameError, setNameError] = useState('');
 
   useEffect(() => {
     async function load() {
@@ -26,12 +31,21 @@ export default function CertificateViewPage() {
         const certs = await getUserCertificates(user?.id);
         const match = certs.find((c) => c.id === certificateId) || certs[0];
         setCertificate(match);
+        if (match) {
+          const savedName = localStorage.getItem(`skillpath_cert_name_${match.id}`);
+          const defaultName =
+            savedName ||
+            profile?.full_name ||
+            match.enrollments?.users?.full_name ||
+            '';
+          setCustomName(defaultName);
+        }
       } finally {
         setLoading(false);
       }
     }
     load();
-  }, [certificateId, user]);
+  }, [certificateId, user, profile?.full_name]);
 
   if (loading) {
     return (
@@ -52,7 +66,38 @@ export default function CertificateViewPage() {
 
   const course = certificate.enrollments?.courses;
   const recipientName =
-    profile?.full_name || certificate.enrollments?.users?.full_name || 'Academic Student';
+    customName.trim() ||
+    profile?.full_name ||
+    certificate.enrollments?.users?.full_name ||
+    'Academic Student';
+
+  const handleOpenPrintModal = () => {
+    setNameError('');
+    if (!customName.trim()) {
+      setCustomName(
+        profile?.full_name || certificate.enrollments?.users?.full_name || ''
+      );
+    }
+    setIsPrintModalOpen(true);
+  };
+
+  const handleConfirmAndPrint = (e) => {
+    e.preventDefault();
+    const trimmed = customName.trim();
+    if (!trimmed) {
+      setNameError('Please enter your full name for the certificate.');
+      return;
+    }
+    try {
+      localStorage.setItem(`skillpath_cert_name_${certificate.id}`, trimmed);
+    } catch {
+      // ignore storage errors
+    }
+    setIsPrintModalOpen(false);
+    setTimeout(() => {
+      window.print();
+    }, 120);
+  };
 
   return (
     <div className="max-w-4xl mx-auto space-y-6 animate-fade-in print:m-0 print:p-0">
@@ -65,7 +110,7 @@ export default function CertificateViewPage() {
           <ArrowLeft size={14} /> Back to My Certificates
         </button>
 
-        <Button onClick={() => window.print()} icon={<Printer size={16} />}>
+        <Button onClick={handleOpenPrintModal} icon={<Printer size={16} />}>
           Print / Save PDF
         </Button>
       </div>
@@ -144,6 +189,50 @@ export default function CertificateViewPage() {
           </div>
         </div>
       </div>
+
+      {/* Full Name Confirmation Modal before Printing */}
+      <Modal
+        isOpen={isPrintModalOpen}
+        onClose={() => setIsPrintModalOpen(false)}
+        title="Confirm Name on Certificate"
+        size="sm"
+      >
+        <form onSubmit={handleConfirmAndPrint} className="space-y-4">
+          <div className="flex items-start gap-2.5 p-3 rounded-xl bg-brand-blue/8 border border-brand-blue/20 text-xs text-brand-navy">
+            <UserCheck size={16} className="text-brand-blue shrink-0 mt-0.5" />
+            <span>
+              Enter the full name you would like printed on your official{' '}
+              <strong>{course?.title || 'SkillPath'}</strong> certificate.
+            </span>
+          </div>
+
+          <Input
+            label="Full Name on Certificate"
+            placeholder="e.g. Ahmad Fauzi"
+            value={customName}
+            onChange={(e) => {
+              setCustomName(e.target.value);
+              if (nameError) setNameError('');
+            }}
+            error={nameError}
+            required
+          />
+
+          <div className="flex justify-end gap-2 pt-1">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setIsPrintModalOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" size="sm" icon={<Printer size={14} />}>
+              Confirm &amp; Print
+            </Button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }
